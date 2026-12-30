@@ -14,7 +14,6 @@ var YTD_SETTINGS = (() => {
     aiApiKey: "",
     aiBaseUrl: "https://api.deepseek.com",
     aiModel: "deepseek-v4-flash",
-    supadataApiKey: "",
     // Interface language for the side panel and the options page.
     uiLanguage: "zh-CN",
     // false = translate every word except names and brands (the default);
@@ -59,16 +58,30 @@ var YTD_SETTINGS = (() => {
     ].join("-");
   }
 
+  function endpoint(value) {
+    const url = new URL(trimmed(value));
+    if (url.username || url.password || url.search || url.hash ||
+        (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost","127.0.0.1"].includes(url.hostname)))) {
+      throw Error("Invalid API base URL");
+    }
+    return url.href.replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
+  }
+
+  function originPattern(value) {
+    const url = new URL(endpoint(value));
+    return url.protocol + "//" + url.hostname + "/*";
+  }
+
   function normalize(input = {}) {
     const source = input || {};
+    const custom = source.provider === "compatible";
+    const aiBaseUrl = custom ? endpoint(source.aiBaseUrl) : DEFAULTS.aiBaseUrl;
     return {
-      provider: DEFAULTS.provider,
-      aiApiKey: isLegacyCustom(source)
-        ? ""
-        : trimmed(source.aiApiKey),
-      aiBaseUrl: DEFAULTS.aiBaseUrl,
-      aiModel: DEFAULTS.aiModel,
-      supadataApiKey: trimmed(source.supadataApiKey),
+      provider: custom ? "compatible" : DEFAULTS.provider,
+      localModel: custom && ["127.0.0.1","localhost"].includes(new URL(aiBaseUrl).hostname),
+      aiApiKey: isLegacyCustom(source) ? "" : trimmed(source.aiApiKey),
+      aiBaseUrl,
+      aiModel: custom ? trimmed(source.aiModel) : DEFAULTS.aiModel,
       uiLanguage: UI_LANGUAGES.includes(source.uiLanguage)
         ? source.uiLanguage
         : DEFAULTS.uiLanguage,
@@ -89,8 +102,8 @@ var YTD_SETTINGS = (() => {
     };
   }
 
-  function chatCompletionsUrl() {
-    return `${DEFAULTS.aiBaseUrl}/chat/completions`;
+  function chatCompletionsUrl(settings = DEFAULTS) {
+    return `${settings.provider === "compatible" ? endpoint(settings.aiBaseUrl) : DEFAULTS.aiBaseUrl}/chat/completions`;
   }
 
   function canonicalYouTubeUrl(videoId) {
@@ -102,6 +115,7 @@ var YTD_SETTINGS = (() => {
   }
 
   return {
+    endpoint, originPattern,
     STORAGE_KEY,
     DEFAULTS,
     UI_LANGUAGES,

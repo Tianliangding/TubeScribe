@@ -105,8 +105,8 @@ console.log("");
 console.log("  Do not move or rename that folder afterwards. If you do, load it again.");
 console.log("");
 console.log("Then paste your keys in the extension's Settings page:");
-console.log("  - Supadata API key    (transcripts)");
-console.log("  - DeepSeek API key    (overview, translation, explanations)");
+console.log("  - YouTube captions    (no key)");
+console.log("  - AI provider key     (overview, translation, explanations)");
 console.log("  - Notion / GetNote    (optional, only for export)");
 console.log("");
 

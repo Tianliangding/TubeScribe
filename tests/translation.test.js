@@ -781,3 +781,13 @@ test("Chinese prompt preserves natural bilingual-learning style rules", () => {
   assert.match(prompt, /spaces between Chinese and adjacent English words or digits/);
   assert.match(prompt, /source-language `text`/);
 });
+
+test("reading anchor keeps three lines above and aligns with the visible player", () => {
+  const { readingAnchor, groupTranscriptEntries } = loadSidepanelHelpers();
+  assert.equal(readingAnchor(200,900,420,21,42),399);
+  assert.equal(readingAnchor(200,900,210,21,42),263);
+  assert.equal(readingAnchor(200,120,450,21,80),230);
+  assert.equal(readingAnchor(200,120,450,21,160),200);
+  const parts = groupTranscriptEntries([{start:270,text:"A long sentence that is quite complete and contains plenty of text. A second separate sentence that also contains a number of words."},{start:281,text:"Next."}]);
+  assert.ok(parts[1].start > 270 && parts[1].start < 281);
+});

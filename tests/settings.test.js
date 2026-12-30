@@ -16,7 +16,7 @@ test("DeepSeek defaults use V4 Flash", () => {
   assert.equal(normalized.aiBaseUrl, "https://api.deepseek.com");
   assert.equal(normalized.aiModel, "deepseek-v4-flash");
   assert.equal(normalized.aiApiKey, "example-key");
-  assert.equal(normalized.supadataApiKey, "example-supadata");
+  assert.equal(normalized.supadataApiKey, undefined);
   assert.equal(
     settings.chatCompletionsUrl(),
     "https://api.deepseek.com/chat/completions",
@@ -38,7 +38,7 @@ test("legacy custom migration clears only the AI key and is idempotent", () => {
   assert.equal(first.settings.aiBaseUrl, settings.DEFAULTS.aiBaseUrl);
   assert.equal(first.settings.aiModel, settings.DEFAULTS.aiModel);
   assert.equal(first.settings.aiApiKey, "");
-  assert.equal(first.settings.supadataApiKey, "supadata-secret");
+  assert.equal(first.settings.supadataApiKey, undefined);
 
   const second = settings.migrateLegacyCustom(first.settings);
   assert.equal(second.migrated, false);

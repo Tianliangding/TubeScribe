@@ -102,7 +102,7 @@ test("the transcript view restores without resuming automatic scrolling", () => 
   );
   assert.match(
     source,
-    /willRestoreReadingPosition[\s\S]*autoScrollEnabled = !willRestoreReadingPosition/,
+    /autoScrollEnabled = followPlaybackPreference[\s\S]*if \(followPlaybackPreference \|\| !state/,
   );
   assert.match(
     source,

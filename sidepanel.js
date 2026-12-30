@@ -101,6 +101,9 @@ let followPlaybackPreference = true;
 // Last playback time reported by the content script, used to re-anchor the
 // transcript after the list is rebuilt.
 let lastPlaybackSeconds = 0;
+let playerCenter = null;
+let resumeFollowAt = 0;
+let trackingRevision = 0;
 
 // Interface language for the panel chrome (zh-CN | en). Kept as a literal so
 // this file still loads in a bare test sandbox that has no i18n globals.
@@ -171,7 +174,7 @@ function splitOversizedThought(text, maxChars) {
 /**
  * Reconstructs complete sentences across raw caption boundaries. Each segment
  * keeps the timestamp of the first caption that contributed text. Character
- * and time limits prevent a malformed Supadata entry from becoming one giant
+ * and time limits prevent a malformed caption entry from becoming one giant
  * row while punctuation remains the preferred boundary.
  */
 function groupTranscriptEntries(entries, limits = TRANSCRIPT_SEGMENT_LIMITS) {
@@ -182,7 +185,11 @@ function groupTranscriptEntries(entries, limits = TRANSCRIPT_SEGMENT_LIMITS) {
     const text = normalizeCaptionText(entry?.text);
     if (!text) return;
     const start = Number.isFinite(Number(entry.start)) ? Number(entry.start) : 0;
-    const duration = Math.max(0, Number(entry.duration) || 0);
+    // DOM transcripts have no durations. Estimate within a cue to avoid
+    // jumping directly to its last sentence when several share a timestamp.
+    const gap = Number(entries[entryIndex + 1]?.start) - start;
+    const duration = Math.max(0, Number(entry.duration) ||
+      (Number.isFinite(gap) && gap > 0 ? Math.min(gap, 30) : 0));
     const sentenceParts =
       text.match(/[^.!?;:,。！？；：，]+(?:[.!?;:,。！？；：，]+["')\]”’）】」』]*|$)/g) ||
       [text];
@@ -262,7 +269,7 @@ function groupTranscriptEntries(entries, limits = TRANSCRIPT_SEGMENT_LIMITS) {
 // ============================================================
 
 document.addEventListener("DOMContentLoaded", async () => {
-  void initFollowPlaybackPreference();
+  await initFollowPlaybackPreference();
   void initInterfaceLanguage();
   watchInterfaceLanguage();
   document.getElementById("uiLanguageBtn")?.addEventListener("click", () => {
@@ -271,15 +278,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   setTranscriptModeButtons("original");
   setupEventListeners();
   await evictOldCacheEntries(20);
-
-  const configStatus = await chrome.runtime.sendMessage({
-    action: "checkConfig",
-  });
-
-  if (!configStatus.hasSupadataKey || !configStatus.hasAiKey) {
-    showConfigError(configStatus);
-    return;
-  }
 
   await checkCurrentTab();
 });
@@ -414,6 +412,20 @@ function setupEventListeners() {
     tab.addEventListener("click", () => switchTab(tab.dataset.tab));
   });
 
+  document.getElementById("captionFile")?.addEventListener("change", async (event) => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    const id = currentVideoId;
+    if (!id || !file) return;
+    try {
+      if (file.size > 4000000) throw Error();
+      const result = TubeCaptions.parseFile(await file.text());
+      if (id === currentVideoId) await startDigest(id, currentVideoUrl, result);
+    } catch {
+      showError("Import failed", "请选择小于 4 MB 的 UTF-8 SRT 或 VTT 字幕。");
+      document.getElementById("captionImport").hidden = false;
+    }
+  });
   // Error retry
   document.getElementById("errorBtn").addEventListener("click", () => {
     if (errorAction) {
@@ -458,6 +470,7 @@ function setupEventListeners() {
   document
     .getElementById("followPlaybackBtn")
     ?.addEventListener("click", () => {
+      resumeFollowAt = 0;
       autoScrollEnabled = true;
       document.getElementById("followPlaybackBtn").style.display = "none";
       // Jump straight back to the line currently being spoken. We scroll
@@ -584,7 +597,8 @@ function extractVideoId(url) {
 // DIGEST PIPELINE
 // ============================================================
 
-async function startDigest(videoId, videoUrl) {
+async function startDigest(videoId, videoUrl, imported = null) {
+  document.getElementById("captionImport").hidden = true;
   // Check if we already have this video loaded in memory
   if (videoId === currentVideoId && currentAnalysis) {
     showState("results");
@@ -619,6 +633,15 @@ async function startDigest(videoId, videoUrl) {
     currentVideoId = videoId;
     currentVideoUrl = videoUrl;
     currentAnalysis = cached.analysis || null;
+    if (!cached.captionFormat && cached.transcript?.length) {
+      const cleaned = TubeCaptions.cleanPanel(cached.transcript);
+      if (cleaned.some((row,i)=>row.text !== cached.transcript[i].text)) {
+        const fixed = TubeCaptions.pack(cleaned,cached.transcriptLanguage);
+        cached.transcript = fixed.transcript;
+        cached.transcriptText = fixed.transcriptText;
+        cached.transcriptTimestamped = fixed.transcriptTextTimestamped;
+      }
+    }
     currentTranscript = cached.transcript;
     currentTranscriptText = cached.transcriptText;
     currentTranscriptTimestamped = cached.transcriptTimestamped;
@@ -685,19 +708,14 @@ async function startDigest(videoId, videoUrl) {
   showState("loading");
   updateLoading("Fetching transcript", "");
 
-  const transcriptResult = await chrome.runtime.sendMessage({
+  const transcriptResult = imported || await chrome.runtime.sendMessage({
     action: "fetchTranscript",
     videoId: videoId,
   });
 
+  if (currentVideoId !== videoId) return;
   if (!transcriptResult.success) {
-    if (transcriptResult.error === "NO_SUPADATA_KEY") {
-      showError(
-        "API key missing",
-        "Add your Supadata API key in TubeScribe Settings.",
-      );
-      return;
-    }
+    document.getElementById("captionImport").hidden = false;
     showError(
       "No transcript found",
       transcriptResult.message || transcriptResult.error,
@@ -1238,8 +1256,7 @@ function revealCurrentTranscriptSearchMatch({ scroll = true } = {}) {
 
   if (!scroll) return;
   if (autoScrollInterval) {
-    autoScrollEnabled = false;
-    document.getElementById("followPlaybackBtn").style.display = "block";
+    disableFollowPlayback();
   }
   mark.scrollIntoView({ behavior: "smooth", block: "center" });
 }
@@ -1496,18 +1513,6 @@ function showError(title, message) {
   document.getElementById("errorBtn").textContent = "Try Again";
 }
 
-function showConfigError(configStatus) {
-  const missingKeys = [];
-  if (!configStatus.hasSupadataKey) missingKeys.push("Supadata");
-  if (!configStatus.hasAiKey) missingKeys.push("AI provider");
-
-  showState("error");
-  document.getElementById("errorTitle").textContent = "API Keys Missing";
-  document.getElementById("errorMessage").textContent =
-    `Add your ${missingKeys.join(" and ")} API key${missingKeys.length === 1 ? "" : "s"} in TubeScribe Settings.`;
-  document.getElementById("errorBtn").textContent = "Open Settings";
-  errorAction = () => chrome.runtime.sendMessage({ action: "openOptions" });
-}
 
 // ============================================================
 // TAB SWITCHING
@@ -2023,7 +2028,7 @@ function getTranscriptContext(selectedText) {
 /**
  * Saves the current digest results to persistent local storage.
  * Results survive browser restarts — reopening the same video loads from cache
- * without consuming API tokens or Supadata calls.
+ * without consuming API tokens.
  * Cache expires after 30 days. Oldest entries evicted when > 20 videos cached.
  */
 async function saveToCache(videoId) {
@@ -2046,6 +2051,7 @@ async function saveToCache(videoId) {
 
     const cacheData = {
       analysis: currentAnalysis, // May be null if not yet analyzed
+      captionFormat: 2,
       transcript: currentTranscript,
       transcriptText: currentTranscriptText,
       transcriptTimestamped: currentTranscriptTimestamped,
@@ -2314,18 +2320,12 @@ function startPlaybackTracking() {
   // Don't restart if already tracking (preserves user's auto-scroll state)
   if (autoScrollInterval) return;
 
-  // Following playback is the default. A saved reading position is only
-  // restored when the user has turned following off, otherwise reopening a
-  // video would silently resume paused at an old offset.
-  const willRestoreReadingPosition =
-    pendingTranscriptViewState?.videoId === currentVideoId &&
-    !followPlaybackPreference;
-  autoScrollEnabled = !willRestoreReadingPosition;
+  autoScrollEnabled = followPlaybackPreference;
+  resumeFollowAt = 0;
   document.getElementById("followPlaybackBtn").style.display =
-    willRestoreReadingPosition ? "block" : "none";
-
-  // Poll video time every 500ms
-  autoScrollInterval = setInterval(() => playbackTrackingTick(), 500);
+    autoScrollEnabled ? "none" : "block";
+  autoScrollInterval = setInterval(playbackTrackingTick, 350);
+  void playbackTrackingTick();
 
   // Listen for manual scrolls on the content area
   const contentArea = document.getElementById("contentArea");
@@ -2350,11 +2350,12 @@ function attachFollowPlaybackGestures(contentArea) {
 }
 
 function onFollowPlaybackGesture() {
-  if (!autoScrollInterval || !autoScrollEnabled) return;
+  if (!autoScrollInterval) return;
   disableFollowPlayback();
 }
 
 function disableFollowPlayback() {
+  resumeFollowAt = Date.now() + 5000;
   autoScrollEnabled = false;
   const button = document.getElementById("followPlaybackBtn");
   if (button) button.style.display = "block";
@@ -2451,6 +2452,8 @@ function watchInterfaceLanguage() {
  * starting a new digest, or leaving results state.
  */
 function stopPlaybackTracking() {
+  trackingRevision++;
+  resumeFollowAt = 0;
   if (autoScrollInterval) {
     clearInterval(autoScrollInterval);
     autoScrollInterval = null;
@@ -2472,6 +2475,8 @@ function stopPlaybackTracking() {
  * YouTube tab and highlights + scrolls to the matching transcript entry.
  */
 async function playbackTrackingTick() {
+  const revision = trackingRevision;
+  const id = currentVideoId;
   try {
     const result = await chrome.runtime.sendMessage({
       action: "relayToContent",
@@ -2480,7 +2485,19 @@ async function playbackTrackingTick() {
 
     if (!result.success || !result.response) return;
 
+    if (!autoScrollInterval || revision !== trackingRevision || id !== currentVideoId) return;
+    const {paused, videoId} = result.response;
+    if (videoId && videoId !== id) return;
+    playerCenter = result.response.playerCenter;
     const currentTime = result.response.currentTime || 0;
+    if (!autoScrollEnabled && followPlaybackPreference && resumeFollowAt &&
+        Date.now() >= resumeFollowAt && !paused &&
+        !document.getElementById("transcriptSearchInput")?.value.trim() &&
+        !window.getSelection()?.toString().trim()) {
+      autoScrollEnabled = true;
+      resumeFollowAt = 0;
+      document.getElementById("followPlaybackBtn").style.display = "none";
+    }
     lastPlaybackSeconds = currentTime;
     highlightActiveEntry(currentTime);
   } catch (error) {
@@ -2488,21 +2505,34 @@ async function playbackTrackingTick() {
   }
 }
 
-/**
- * Scrolls the transcript to the entry currently being spoken (the one
- * carrying the active-playback highlight). Returns false if nothing is
- * highlighted yet. Stamps lastAutoScrollTime BEFORE scrolling so the scroll
- * events from our own smooth animation aren't mistaken for the user
- * scrolling away (which would re-disable auto-scroll immediately).
- */
-function scrollToActiveEntry() {
-  const activeEntry = document.querySelector(
-    "#transcriptList .transcript-entry.active-playback",
-  );
-  if (!activeEntry) return false;
+// Prefer the player's visual center. Reserve three lines above the current
+// text when possible, and keep the bottom of the translation in view.
+function readingAnchor(top, height, center, line, textHeight) {
+  const maxTop = Math.max(0, height - textHeight - 10);
+  const context = Math.min(3 * line, maxTop);
+  return top + Math.min(maxTop, Math.max(context, center - top - textHeight / 2));
+}
 
-  lastAutoScrollTime = Date.now();
-  activeEntry.scrollIntoView({ behavior: "smooth", block: "center" });
+function scrollToActiveEntry() {
+  const row = document.querySelector("#transcriptList .transcript-entry.active-playback");
+  const area = document.getElementById("contentArea");
+  if (!row || !area || !area.clientHeight) return false;
+  if (window.getSelection()?.toString().trim()) return true;
+  const focus = row.querySelector(".transcript-translation:not(.translation-pending):not(.translation-error)") || row;
+  const bounds = focus.getBoundingClientRect();
+  const top = area.getBoundingClientRect().top;
+  const line = parseFloat(getComputedStyle(focus).lineHeight) || 21;
+  const center = playerCenter > 0 && playerCenter < 1
+    ? window.innerHeight * playerCenter : top + area.clientHeight * 0.23;
+  const anchor = readingAnchor(top, area.clientHeight, center, line, bounds.height);
+  const target = Math.max(0, Math.min(area.scrollHeight - area.clientHeight,
+    area.scrollTop + bounds.top - anchor));
+  const delta = Math.abs(target - area.scrollTop);
+  if (delta > 3) {
+    lastAutoScrollTime = Date.now();
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    area.scrollTo({top:target, behavior:reduce || delta > area.clientHeight ? "instant" : "smooth"});
+  }
   return true;
 }
 
@@ -2519,34 +2549,20 @@ function highlightActiveEntry(currentSeconds) {
   const entries = transcriptList.querySelectorAll(".transcript-entry");
   if (entries.length === 0) return;
 
-  // Find the entry whose time range contains the current playback time
-  let activeEntry = null;
-  entries.forEach((entry, index) => {
-    const entrySeconds = parseInt(entry.dataset.seconds);
-    const nextEntry = entries[index + 1];
-    const nextSeconds = nextEntry
-      ? parseInt(nextEntry.dataset.seconds)
-      : Infinity;
-
-    if (currentSeconds >= entrySeconds && currentSeconds < nextSeconds) {
-      activeEntry = entry;
-    }
-  });
-
-  if (!activeEntry) return;
-
-  // Skip if this entry is already highlighted (no DOM thrashing)
-  if (activeEntry.classList.contains("active-playback")) return;
-
-  // Remove old highlight, add new one
-  entries.forEach((e) => e.classList.remove("active-playback"));
-  activeEntry.classList.add("active-playback");
-
-  // Only scroll if auto-scroll is enabled
-  if (autoScrollEnabled) {
-    lastAutoScrollTime = Date.now();
-    activeEntry.scrollIntoView({ behavior: "smooth", block: "center" });
+  let left = 0, right = entries.length;
+  while (left < right) {
+    const mid = (left + right) >>> 1;
+    if (Number(entries[mid].dataset.seconds) <= currentSeconds) left = mid + 1;
+    else right = mid;
   }
+  const activeEntry = entries[left - 1];
+  const previous = transcriptList.querySelector(".active-playback");
+  if (previous !== activeEntry) {
+    previous?.classList.remove("active-playback");
+    activeEntry?.classList.add("active-playback");
+  }
+  // Translations and resizing can move the text even within one sentence.
+  if (activeEntry && autoScrollEnabled) scrollToActiveEntry();
 }
 
 /**
@@ -2680,7 +2696,7 @@ function restorePendingTranscriptViewState(videoId) {
   const state = pendingTranscriptViewState;
   pendingTranscriptViewState = null;
   const contentArea = document.getElementById("contentArea");
-  if (!state || state.videoId !== videoId) {
+  if (followPlaybackPreference || !state || state.videoId !== videoId) {
     contentArea?.classList.remove("restoring-transcript-view");
     return;
   }
@@ -3086,6 +3102,7 @@ function setTranslatingSpinner(show) {
 // Pure helpers are exposed for the repository's Node tests. The extension does
 // not read this object at runtime.
 globalThis.__YTD_TRANSCRIPT_TESTING__ = {
+  readingAnchor,
   sendTranslationMessage,
   groupTranscriptEntries,
   splitOversizedThought,

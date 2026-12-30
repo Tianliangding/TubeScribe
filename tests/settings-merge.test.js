@@ -45,7 +45,7 @@ test("normalize keeps every knowledge-base field instead of dropping it", () => 
     uiLanguage: "en",
   });
 
-  assert.equal(settings.supadataApiKey, "sd_key");
+  assert.equal(settings.supadataApiKey, undefined);
   assert.equal(settings.aiApiKey, "ai_key");
   assert.equal(settings.notionToken, "secret_token");
   assert.equal(settings.notionPageId, "11111111-2222-3333-4444-55555555ffff");
@@ -93,7 +93,7 @@ test("changing the interface language never wipes stored API keys", async () => 
   const saved = values[YTD_SETTINGS.STORAGE_KEY];
   assert.equal(saved.uiLanguage, "en");
   assert.equal(saved.aiApiKey, "deepseek-key");
-  assert.equal(saved.supadataApiKey, "supadata-key");
+  assert.equal(saved.supadataApiKey, undefined);
   assert.equal(saved.notionToken, "notion-secret");
   assert.equal(saved.notionPageId, "11111111-2222-3333-4444-55555555ffff");
   assert.equal(saved.getnoteApiKey, "gk_live_x");

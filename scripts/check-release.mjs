@@ -27,6 +27,7 @@ function fail(message) {
 // only when present; manifest references are validated separately.
 const PUBLIC_ALLOWLIST = [
   "manifest.json",
+  "captions.js",
   "background.js",
   "i18n.js",
   "exporters.js",
@@ -54,6 +55,7 @@ const PUBLIC_ALLOWLIST = [
 
 const REQUIRED_PUBLIC_FILES = [
   "manifest.json",
+  "captions.js",
   "background.js",
   "i18n.js",
   "exporters.js",
@@ -194,7 +196,7 @@ for (const file of javascriptFiles) {
 const CREDENTIAL_PATTERNS = [
   ["private key block", /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/g],
   ["OpenAI-style key", /\bsk-[A-Za-z0-9_-]{20,}\b/g],
-  ["Supadata-style key", /\bsd_[A-Za-z0-9_-]{16,}\b/g],
+  ["Legacy key", /\bsd_[A-Za-z0-9_-]{16,}\b/g],
   ["GetNote-style key", /\bgk_live_[A-Za-z0-9_-]{8,}\b/g],
   ["GitHub token", /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/g],
   ["GitHub fine-grained token", /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g],

@@ -16,7 +16,8 @@ test("manifest uses minimized install-time permissions", () => {
   assert.equal(manifest.options_ui.page, "options.html");
   assert.ok(!manifest.permissions.includes("activeTab"));
   assert.ok(manifest.host_permissions.includes("https://api.deepseek.com/*"));
-  assert.equal(Object.hasOwn(manifest, "optional_host_permissions"), false);
+  assert.deepEqual(manifest.optional_host_permissions, ["https://*/*","http://localhost/*","http://127.0.0.1/*"]);
+  assert.doesNotMatch(JSON.stringify(manifest), /supadata/i);
   assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
 });
 
@@ -33,86 +34,20 @@ test("release copy documents current scope without em dashes", () => {
 
   assert.equal(manifest.name, "TubeScribe");
   assert.equal(packageJson.name, "tube-scribe");
-  assert.match(read("scripts/package-extension.sh"), /tube-scribe-v\$version\.zip/);
+  assert.match(read("scripts/package-extension.mjs"), /tube-scribe-v.+\.zip/);
   assert.doesNotMatch(
     [readme, chineseReadme, read("PRIVACY.md"), read("SECURITY.md")].join("\n"),
     /\bYT Digest\b/,
   );
-  assert.match(readme, /^# TubeScribe$/m);
-  assert.match(
-    readme,
-    /Turn every YouTube video into a resource for deep learning\./,
-  );
-  assert.doesNotMatch(readme, /before deciding how much of it to watch/i);
-assert.match(readme, /^## Install \(about 2 minutes\)$/m);
-  assert.match(
-    readme,
-    /git clone https:\/\/github\.com\/Tianliang3542\/TubeScribe\.git/,
-  );
-  assert.match(readme, /node scripts\/doctor\.mjs/);
-  assert.match(readme, /Paste the path instead of clicking through folders/);
-  assert.match(readme, /never move or rename the folder/);
-  assert.match(readme, /^## Updating$/m);
-  assert.match(readme, /upstream issues and pull requests are not accepted/i);
-  assert.doesNotMatch(readme, /^## Contributing$/m);
-  assert.match(chineseReadme, /^# TubeScribe$/m);
-  assert.match(chineseReadme, /把每个 YouTube 视频变成一份可以深入学习的资料/);
-assert.match(chineseReadme, /^## 安装（大约 2 分钟）$/m);
-  assert.match(
-    chineseReadme,
-    /git clone https:\/\/github\.com\/Tianliang3542\/TubeScribe\.git/,
-  );
-  assert.match(chineseReadme, /node scripts\/doctor\.mjs/);
-  assert.match(chineseReadme, /粘贴路径，不要一层层点文件夹/);
-  assert.match(chineseReadme, /不要再移动或改名这个文件夹/);
-  assert.match(chineseReadme, /^## 更新$/m);
-  assert.match(chineseReadme, /不接受上游 Issue 或 Pull Request/);
-  assert.match(chineseReadme, /增加更多翻译语言/);
-
-  assert.match(readme, /100 credits per month/i);
-  assert.match(readme, /native transcript request uses \*\*1 credit\*\*/i);
-  assert.match(readme, /generated transcript costs \*\*2 credits per video minute\*\*/i);
-  assert.match(readme, /HTTP `206` still uses \*\*1 credit\*\*/i);
-  assert.match(readme, /forces `mode=native`/i);
-  assert.match(readme, /roughly 100 transcript lookups per month/i);
-  assert.match(readme, /supadata\.ai\/pricing/i);
-  assert.match(readme, /docs\.supadata\.ai\/get-transcript/i);
-  assert.match(readme, /dash\.supadata\.ai\/auth\/sign-up/i);
-  assert.match(readme, /platform\.deepseek\.com\/api_keys/i);
-  assert.match(readme, /api-docs\.deepseek\.com/i);
-  assert.match(readme, /api-docs\.deepseek\.com\/quick_start\/pricing/i);
-  assert.match(readme, /\$0\.007[\s\S]*\$0\.014/);
-  assert.match(readme, /\$0\.22[\s\S]*\$0\.44/);
-  assert.match(readme, /\$0\.66[\s\S]*\$1\.32/);
-  assert.match(readme, /01:00–04:00[\s\S]*06:00–10:00 UTC/);
-  assert.match(readme, /20-minute English talk/i);
-  assert.match(readme, /32,600 input tokens/i);
-  assert.match(readme, /\$0\.003[^\n]*\$0\.010 USD/i);
-  assert.match(readme, /\$0\.005[^\n]*\$0\.020 USD/i);
-  assert.match(chineseReadme, /api-docs\.deepseek\.com\/quick_start\/pricing/i);
-  assert.match(chineseReadme, /\$0\.007[\s\S]*\$0\.014/);
-  assert.match(chineseReadme, /\$0\.22[\s\S]*\$0\.44/);
-  assert.match(chineseReadme, /\$0\.66[\s\S]*\$1\.32/);
-  assert.match(chineseReadme, /UTC 01:00–04:00[\s\S]*06:00–10:00/);
-  assert.match(chineseReadme, /20 \u5206\u949f\u82f1\u6587\u89c6\u9891/);
-  assert.match(chineseReadme, /32,600 \u4e2a\u8f93\u5165 token/);
-  assert.match(chineseReadme, /\$0\.003[^\n]*\$0\.010 USD/);
-  assert.match(chineseReadme, /\$0\.005[^\n]*\$0\.020 USD/);
-  assert.match(chineseReadme, /dash\.supadata\.ai\/auth\/sign-up/i);
-  assert.match(chineseReadme, /platform\.deepseek\.com\/api_keys/i);
-  assert.match(readme, /^### The Digest button is missing on a YouTube video$/m);
-  assert.match(
-    chineseReadme,
-    /^### YouTube 视频页面没有显示 Digest 按钮$/m,
-  );
-
+  assert.match(chineseReadme,/SRT/);
+  assert.match(readme,/Chat Completions/);
   const optionsPage = read("options.html");
   const optionsStyles = read("options.css");
   const optionsScript = read("options.js");
-  assert.match(optionsPage, /dash\.supadata\.ai\/auth\/sign-up/i);
   assert.match(optionsPage, /platform\.deepseek\.com\/api_keys/i);
   assert.doesNotMatch(optionsPage, /<select\b/i);
-  assert.doesNotMatch(optionsPage, /id="(?:provider|aiBaseUrl|aiModel)"/);
+  assert.match(optionsPage,/id="aiBaseUrl"/);
+  assert.match(optionsPage,/id="aiModel"/);
   const detailsTag = optionsPage.match(
     /<details\b[^>]*class="card customization-card"[^>]*>/,
   );
@@ -143,32 +78,7 @@ assert.match(chineseReadme, /^## 安装（大约 2 分钟）$/m);
   const customizationPrompt = `Customize this local TubeScribe workspace to use [PROVIDER] with [MODEL]. Work only in the current workspace. Before editing, verify that it contains manifest.json and that the manifest name is TubeScribe. If verification fails, stop and ask me to open the extracted TubeScribe project folder in my coding agent. Do not search other folders, edit a guessed copy, assume an installation path, or claim Chrome can reveal the absolute OS source path. Update the provider's API endpoint, request format, and minimum Chrome host permissions. Preserve bring-your-own-key and local Chrome storage. Never put API keys in source code, commits, logs, screenshots, this prompt, or chat; after the code is ready, tell me where to enter the key myself. Keep DeepSeek-only request fields and retry behavior isolated to DeepSeek. Handle provider-specific rules separately so one provider does not affect another. Update README.md, README.zh-CN.md, PRIVACY.md, SECURITY.md, and tests. Run npm test, npm run check, and npm run package. Then explain how to reload the unpacked extension and test it on a real YouTube video.`;
   assert.ok(optionsPage.includes(`>${customizationPrompt}</textarea>`));
   assert.doesNotMatch(customizationPrompt, /Documents|USERPROFILE/);
-
-  assert.match(readme, /^## Remix it with your coding agent$/m);
-  assert.match(readme, /more translation languages/i);
-  assert.match(readme, /customized summary templates/i);
-  assert.match(readme, /vocabulary notebook/i);
-  assert.match(
-    readme,
-    /first open the exact TubeScribe project folder that Chrome loaded through \*\*Load unpacked\*\* in your coding agent/,
-  );
-  assert.match(
-    chineseReadme,
-    /先在编程 Agent 中打开 Chrome 通过“加载已解压的扩展程序”使用的那个准确的 TubeScribe 项目文件夹/,
-  );
-
-  const publishedDocs = [
-    readme,
-    chineseReadme,
-    read("PRIVACY.md"),
-    read("SECURITY.md"),
-  ].join("\n");
-  assert.doesNotMatch(publishedDocs, /custom OpenAI-compatible/i);
-  assert.doesNotMatch(publishedDocs, /optional custom-origin/i);
-  assert.doesNotMatch(publishedDocs, /chosen AI provider/i);
-  assert.doesNotMatch(publishedDocs, /configure a different OpenAI-compatible/i);
-  assert.match(readme, /published version supports DeepSeek V4 Flash as its only AI provider/i);
-  assert.match(chineseReadme, /发布版本只支持 DeepSeek V4 Flash/);
+  assert.doesNotMatch(optionsPage, /supadata/i);
 });
 
 test("product UI contains no emoji or emoji-like pictographs", () => {

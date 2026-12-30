@@ -1499,3 +1499,6 @@ body {
   color: var(--accent);
   background: var(--accent-dim);
 }
+
+/* Allow the final line to reach the reading position. */
+#transcriptList:not(:empty) { padding-bottom: 85vh; }
